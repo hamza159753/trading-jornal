@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run *)",
+      "Bash(npm install *)",
+      "Bash(npx prisma *)",
+      "Bash(curl -s \"https://www.prisma.io/docs/orm/prisma-schema/overview/data-sources\")",
+      "Bash(python3 -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(d.get\\('version',''\\), d.get\\('description',''\\)[:200]\\)\")",
+      "Bash(node *)",
+      "Bash(npm uninstall *)",
+      "Bash(mkdir -p /c/Users/hamza/Downloads/trading-journal/src/lib/i18n)",
+      "Bash(mkdir -p /c/Users/hamza/Downloads/trading-journal/src/app/api/auth/sync)",
+      "Bash(mkdir -p /c/Users/hamza/Downloads/trading-journal/src/app/api/auth/logout)",
+      "Bash(mkdir -p /c/Users/hamza/Downloads/trading-journal/src/app/analytics)",
+      "Bash(mkdir -p /c/Users/hamza/Downloads/trading-journal/src/app/calendar)",
+      "Bash(rm C:/Users/hamza/Downloads/trading-journal/src/components/FilterBar.js)",
+      "Bash(rm C:/Users/hamza/Downloads/trading-journal/src/components/TradingCharts.js)",
+      "Bash(npx next *)",
+      "Bash(npm test *)"
+    ]
+  }
+}
