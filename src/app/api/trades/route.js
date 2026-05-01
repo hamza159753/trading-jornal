@@ -1,5 +1,14 @@
-﻿import { requireAuthenticatedUser } from '@/lib/authServer'
-import { createTrade, getProfile, listTrades, validateTradePayload } from '@/lib/tradeRepository'
+import { requireAuthenticatedUser } from '@/lib/authServer'
+import {
+  createTrade,
+  getProfile,
+  isTradeSchemaCompatibilityError,
+  listTrades,
+  validateTradePayload,
+} from '@/lib/tradeRepository'
+
+const TRADES_MIGRATION_WARNING =
+  'Trades table is outdated or missing columns in Supabase. Run supabase/schema.sql on the production database.'
 
 export async function GET(request) {
   const auth = await requireAuthenticatedUser()
@@ -24,6 +33,16 @@ export async function GET(request) {
     const trades = await listTrades(auth.supabase, auth.user.id, filters)
     return Response.json({ trades })
   } catch (error) {
+    if (isTradeSchemaCompatibilityError(error)) {
+      return Response.json(
+        {
+          error: TRADES_MIGRATION_WARNING,
+          trades: [],
+        },
+        { status: 409 }
+      )
+    }
+
     console.error('[GET /api/trades]', error)
     return Response.json({ error: 'Failed to fetch trades.' }, { status: 500 })
   }
@@ -47,6 +66,10 @@ export async function POST(request) {
     })
     return Response.json({ trade }, { status: 201 })
   } catch (error) {
+    if (isTradeSchemaCompatibilityError(error)) {
+      return Response.json({ error: TRADES_MIGRATION_WARNING }, { status: 409 })
+    }
+
     console.error('[POST /api/trades]', error)
     return Response.json({ error: 'Failed to save trade.' }, { status: 500 })
   }

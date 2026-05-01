@@ -81,13 +81,32 @@ export default function TradesPage() {
     })
 
     apiFetch(`/api/trades?${params.toString()}`)
-      .then((r) => r.json())
-      .then((data) => { if (active) setTrades(data.trades ?? []) })
-      .catch(() => {})
+      .then((response) =>
+        response.json().then((data) => ({
+          ok: response.ok,
+          data,
+        }))
+      )
+      .then(({ ok, data }) => {
+        if (!active) return
+
+        if (!ok) {
+          toast(data.error || t('trades.fetchError'), 'error')
+          setTrades([])
+          return
+        }
+
+        setTrades(data.trades ?? [])
+      })
+      .catch(() => {
+        if (active) {
+          toast(t('trades.fetchError'), 'error')
+        }
+      })
       .finally(() => { if (active) setLoading(false) })
 
     return () => { active = false }
-  }, [initialMarker])
+  }, [initialMarker, t, toast])
 
   function updateFilter(key, value) {
     const nextFilters = { ...filters, [key]: value }

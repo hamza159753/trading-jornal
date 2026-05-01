@@ -153,11 +153,17 @@ export default function DashboardPage() {
     try {
       const res = await apiFetch('/api/trades')
       const data = await res.json()
+      if (!res.ok || data.error) {
+        setFetchError(data.error || t('common.loadError'))
+        return
+      }
+
+      setFetchError(null)
       setTrades(data.trades ?? [])
     } catch {
-      // network error; user will see stale state
+      setFetchError(t('common.loadError'))
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     apiFetch('/api/trades')

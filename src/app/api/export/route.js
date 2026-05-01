@@ -1,6 +1,9 @@
 import { requireAuthenticatedUser } from '@/lib/authServer'
-import { listTrades } from '@/lib/tradeRepository'
+import { isTradeSchemaCompatibilityError, listTrades } from '@/lib/tradeRepository'
 import { tradesToCSV } from '@/lib/tradeUtils'
+
+const TRADES_MIGRATION_WARNING =
+  'Trades table is outdated or missing columns in Supabase. Run supabase/schema.sql on the production database.'
 
 export async function GET() {
   const auth = await requireAuthenticatedUser()
@@ -18,6 +21,10 @@ export async function GET() {
       },
     })
   } catch (error) {
+    if (isTradeSchemaCompatibilityError(error)) {
+      return Response.json({ error: TRADES_MIGRATION_WARNING }, { status: 409 })
+    }
+
     console.error('[GET /api/export]', error)
     return Response.json({ error: 'Failed to export trades.' }, { status: 500 })
   }

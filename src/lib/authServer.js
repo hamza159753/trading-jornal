@@ -31,19 +31,33 @@ export async function getAuthenticatedUser() {
 }
 
 export async function requireAuthenticatedUser() {
-  const auth = await getAuthenticatedUser()
-  if (!auth.user) {
+  try {
+    const auth = await getAuthenticatedUser()
+    if (!auth.user) {
+      return {
+        error: Response.json({ error: 'Unauthorized' }, { status: 401 }),
+        user: null,
+        supabase: null,
+      }
+    }
+
     return {
-      error: Response.json({ error: 'Unauthorized' }, { status: 401 }),
+      error: null,
+      user: auth.user,
+      supabase: auth.supabase,
+    }
+  } catch (error) {
+    console.error('[Auth] Failed to initialize authenticated user.', error)
+    return {
+      error: Response.json(
+        {
+          error: error?.message || 'Failed to initialize Supabase authentication.',
+        },
+        { status: 500 }
+      ),
       user: null,
       supabase: null,
     }
-  }
-
-  return {
-    error: null,
-    user: auth.user,
-    supabase: auth.supabase,
   }
 }
 

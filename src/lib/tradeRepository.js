@@ -7,6 +7,28 @@ import {
   normalizeTradeStatus,
 } from '@/lib/tradeUtils'
 
+const LEGACY_COMPATIBLE_TRADE_INSERT_COLUMNS = new Set([
+  'current_price',
+  'entry_zone_from',
+  'entry_zone_to',
+  'entry_zone_pips',
+  'total_stop_loss_pips',
+  'stop_loss',
+  'tp1',
+  'tp2',
+  'tp3',
+  'tp4',
+  'feeling',
+  'reason_for_entry',
+  'satisfaction_emoji',
+  'satisfaction_reason',
+  'setup_tag',
+  'is_favorite',
+  'is_mistake',
+  'status',
+  'profit_loss',
+])
+
 function rowToTrade(row) {
   if (!row) return null
 
@@ -156,6 +178,127 @@ function validateDirectionalLevels({ tradeType, entryPrice, stopLoss, tp1, tp2, 
   return null
 }
 
+function buildTradesQuery(supabase, userId, filters = {}, { legacyMode = false } = {}) {
+  let query = supabase.from('trades').select('*').eq('user_id', userId)
+
+  const sortBy = String(filters.sortBy || 'date-desc')
+
+  if (!legacyMode && sortBy === 'date-asc') {
+    query = query.order('date', { ascending: true }).order('created_at', { ascending: true })
+  } else if (!legacyMode && sortBy === 'result-desc') {
+    query = query.order('profit_loss', { ascending: false }).order('date', { ascending: false })
+  } else if (!legacyMode && sortBy === 'result-asc') {
+    query = query.order('profit_loss', { ascending: true }).order('date', { ascending: false })
+  } else {
+    query = query.order('date', { ascending: sortBy === 'date-asc' })
+
+    if (!legacyMode) {
+      query = query.order('created_at', { ascending: sortBy === 'date-asc' })
+    }
+  }
+
+  if (filters.type) {
+    query = query.eq('trade_type', filters.type)
+  }
+
+  if (!legacyMode && filters.status) {
+    query = query.eq('status', normalizeTradeStatus(filters.status))
+  }
+
+  if (!legacyMode && filters.result === 'profit') {
+    query = query.gt('profit_loss', 0)
+  }
+
+  if (!legacyMode && filters.result === 'loss') {
+    query = query.lt('profit_loss', 0)
+  }
+
+  if (!legacyMode && filters.satisfactionEmoji) {
+    query = query.eq('satisfaction_emoji', filters.satisfactionEmoji)
+  }
+
+  if (!legacyMode && filters.setupTag) {
+    query = query.eq('setup_tag', filters.setupTag)
+  }
+
+  if (!legacyMode && filters.marker === 'favorite') {
+    query = query.eq('is_favorite', true)
+  }
+
+  if (!legacyMode && filters.marker === 'mistake') {
+    query = query.eq('is_mistake', true)
+  }
+
+  if (filters.date) {
+    query = query.eq('date', filters.date)
+  }
+
+  if (filters.dateFrom) {
+    query = query.gte('date', filters.dateFrom)
+  }
+
+  if (filters.dateTo) {
+    query = query.lte('date', filters.dateTo)
+  }
+
+  const search = sanitizeSearch(filters.search)
+  if (search) {
+    if (legacyMode) {
+      query = query.ilike('symbol', `%${search}%`)
+    } else {
+      query = query.or(
+        `symbol.ilike.%${search}%,feeling.ilike.%${search}%,reason_for_entry.ilike.%${search}%`
+      )
+    }
+  }
+
+  return query
+}
+
+function getMissingColumnName(error) {
+  const haystack = `${String(error?.message || '')}\n${String(error?.details || '')}\n${String(error?.hint || '')}`
+  const patterns = [
+    /column ["']?(?:public\.)?(?:trades\.)?([a-zA-Z0-9_]+)["']? does not exist/i,
+    /Could not find the ['"]([a-zA-Z0-9_]+)['"] column/i,
+    /schema cache.*['"]([a-zA-Z0-9_]+)['"]/i,
+  ]
+
+  for (const pattern of patterns) {
+    const match = haystack.match(pattern)
+    if (match?.[1]) return match[1]
+  }
+
+  return null
+}
+
+export function isMissingColumnError(error, columnName) {
+  if (!error) return false
+
+  const haystack = `${String(error.message || '')}\n${String(error.details || '')}\n${String(error.hint || '')}`
+  const hasKnownCode = error.code === '42703' || error.code === 'PGRST204'
+  const hasKnownText =
+    /does not exist/i.test(haystack) ||
+    /Could not find the ['"][a-zA-Z0-9_]+['"] column/i.test(haystack)
+
+  if (!hasKnownCode && !hasKnownText) return false
+  if (!columnName) return true
+
+  return (
+    getMissingColumnName(error) === columnName ||
+    haystack.includes(`.${columnName}`) ||
+    haystack.includes(`'${columnName}'`) ||
+    haystack.includes(`"${columnName}"`) ||
+    haystack.includes(` ${columnName} `)
+  )
+}
+
+export function isTradeSchemaCompatibilityError(error) {
+  return (
+    isMissingTableError(error, 'trades') ||
+    isMissingColumnError(error)
+  )
+}
+
 export function validateTradePayload(payload) {
   if (!String(payload.symbol || '').trim()) return 'Symbol is required.'
   if (!['Buy', 'Sell'].includes(payload.tradeType)) return 'Trade type must be Buy or Sell.'
@@ -220,75 +363,19 @@ export function validateTradePayload(payload) {
 }
 
 export async function listTrades(supabase, userId, filters = {}) {
-  let query = supabase.from('trades').select('*').eq('user_id', userId)
-
-  const sortBy = String(filters.sortBy || 'date-desc')
-
-  if (sortBy === 'date-asc') {
-    query = query.order('date', { ascending: true }).order('created_at', { ascending: true })
-  } else if (sortBy === 'result-desc') {
-    query = query.order('profit_loss', { ascending: false }).order('date', { ascending: false })
-  } else if (sortBy === 'result-asc') {
-    query = query.order('profit_loss', { ascending: true }).order('date', { ascending: false })
-  } else {
-    query = query.order('date', { ascending: false }).order('created_at', { ascending: false })
+  const { data, error } = await buildTradesQuery(supabase, userId, filters)
+  if (!error) {
+    return (data ?? []).map(rowToTrade)
   }
 
-  if (filters.type) {
-    query = query.eq('trade_type', filters.type)
+  if (!isMissingColumnError(error)) {
+    throw error
   }
 
-  if (filters.status) {
-    query = query.eq('status', normalizeTradeStatus(filters.status))
-  }
+  const fallbackResult = await buildTradesQuery(supabase, userId, filters, { legacyMode: true })
+  if (fallbackResult.error) throw fallbackResult.error
 
-  if (filters.result === 'profit') {
-    query = query.gt('profit_loss', 0)
-  }
-
-  if (filters.result === 'loss') {
-    query = query.lt('profit_loss', 0)
-  }
-
-  if (filters.satisfactionEmoji) {
-    query = query.eq('satisfaction_emoji', filters.satisfactionEmoji)
-  }
-
-  if (filters.setupTag) {
-    query = query.eq('setup_tag', filters.setupTag)
-  }
-
-  if (filters.marker === 'favorite') {
-    query = query.eq('is_favorite', true)
-  }
-
-  if (filters.marker === 'mistake') {
-    query = query.eq('is_mistake', true)
-  }
-
-  if (filters.date) {
-    query = query.eq('date', filters.date)
-  }
-
-  if (filters.dateFrom) {
-    query = query.gte('date', filters.dateFrom)
-  }
-
-  if (filters.dateTo) {
-    query = query.lte('date', filters.dateTo)
-  }
-
-  const search = sanitizeSearch(filters.search)
-  if (search) {
-    query = query.or(
-      `symbol.ilike.%${search}%,feeling.ilike.%${search}%,reason_for_entry.ilike.%${search}%`
-    )
-  }
-
-  const { data, error } = await query
-  if (error) throw error
-
-  return (data ?? []).map(rowToTrade)
+  return (fallbackResult.data ?? []).map(rowToTrade)
 }
 
 export async function getTradeById(supabase, userId, tradeId) {
@@ -305,15 +392,27 @@ export async function getTradeById(supabase, userId, tradeId) {
 
 export async function createTrade(supabase, userId, payload, options = {}) {
   const row = toTradeRow(payload, userId, options)
+  const insertRow = { ...row }
+  const maxAttempts = Object.keys(insertRow).length
 
-  const { data, error } = await supabase
-    .from('trades')
-    .insert(row)
-    .select('*')
-    .single()
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const { data, error } = await supabase
+      .from('trades')
+      .insert(insertRow)
+      .select('*')
+      .single()
 
-  if (error) throw error
-  return rowToTrade(data)
+    if (!error) return rowToTrade(data)
+
+    const missingColumn = getMissingColumnName(error)
+    if (!missingColumn || !LEGACY_COMPATIBLE_TRADE_INSERT_COLUMNS.has(missingColumn) || !(missingColumn in insertRow)) {
+      throw error
+    }
+
+    delete insertRow[missingColumn]
+  }
+
+  throw new Error('Unable to create trade with the current trades schema.')
 }
 
 export async function updateTrade(supabase, userId, tradeId, payload, options = {}) {
@@ -323,14 +422,29 @@ export async function updateTrade(supabase, userId, tradeId, payload, options = 
   const updates = toTradeRow(payload, userId, options)
   delete updates.user_id
 
-  const { error } = await supabase
-    .from('trades')
-    .update(updates)
-    .eq('id', tradeId)
-    .eq('user_id', userId)
+  const updateRow = { ...updates }
+  const maxAttempts = Object.keys(updateRow).length
 
-  if (error) throw error
-  return getTradeById(supabase, userId, tradeId)
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const { error } = await supabase
+      .from('trades')
+      .update(updateRow)
+      .eq('id', tradeId)
+      .eq('user_id', userId)
+
+    if (!error) {
+      return getTradeById(supabase, userId, tradeId)
+    }
+
+    const missingColumn = getMissingColumnName(error)
+    if (!missingColumn || !LEGACY_COMPATIBLE_TRADE_INSERT_COLUMNS.has(missingColumn) || !(missingColumn in updateRow)) {
+      throw error
+    }
+
+    delete updateRow[missingColumn]
+  }
+
+  throw new Error('Unable to update trade with the current trades schema.')
 }
 
 export async function deleteTrade(supabase, userId, tradeId) {

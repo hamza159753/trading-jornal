@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { supabaseClient } from '@/lib/supabaseClient'
+import { getSupabaseClient } from '@/lib/supabaseClient'
 
 const AuthContext = createContext(null)
 
@@ -34,6 +34,7 @@ export default function AuthSessionProvider({ children }) {
 
     async function loadInitialSession() {
       try {
+        const supabaseClient = getSupabaseClient()
         const { data, error } = await supabaseClient.auth.getSession()
         if (error) throw error
         if (!active) return
@@ -52,30 +53,37 @@ export default function AuthSessionProvider({ children }) {
 
     void loadInitialSession()
 
-    const {
-      data: { subscription },
-    } = supabaseClient.auth.onAuthStateChange(async (_event, nextSession) => {
-      if (!active) return
+    let subscription = null
 
-      setLoading(true)
+    try {
+      const supabaseClient = getSupabaseClient()
+      const listener = supabaseClient.auth.onAuthStateChange(async (_event, nextSession) => {
+        if (!active) return
 
-      try {
-        await applySession(nextSession ?? null)
-      } catch (error) {
-        console.error('[AuthSessionProvider] Failed to sync auth state change.', error)
-        if (active) {
-          setSession(null)
+        setLoading(true)
+
+        try {
+          await applySession(nextSession ?? null)
+        } catch (error) {
+          console.error('[AuthSessionProvider] Failed to sync auth state change.', error)
+          if (active) {
+            setSession(null)
+          }
+        } finally {
+          if (active) {
+            setLoading(false)
+          }
         }
-      } finally {
-        if (active) {
-          setLoading(false)
-        }
-      }
-    })
+      })
+
+      subscription = listener.data.subscription
+    } catch (error) {
+      console.error('[AuthSessionProvider] Failed to subscribe to auth changes.', error)
+    }
 
     return () => {
       active = false
-      subscription.unsubscribe()
+      subscription?.unsubscribe()
     }
   }, [applySession])
 
@@ -83,6 +91,7 @@ export default function AuthSessionProvider({ children }) {
     setLoading(true)
 
     try {
+      const supabaseClient = getSupabaseClient()
       const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password })
 
       if (error) {
@@ -102,6 +111,7 @@ export default function AuthSessionProvider({ children }) {
     setLoading(true)
 
     try {
+      const supabaseClient = getSupabaseClient()
       const { data, error } = await supabaseClient.auth.signUp({
         email,
         password,
@@ -135,6 +145,7 @@ export default function AuthSessionProvider({ children }) {
     setLoading(true)
 
     try {
+      const supabaseClient = getSupabaseClient()
       await supabaseClient.auth.signOut()
       await applySession(null)
     } finally {
