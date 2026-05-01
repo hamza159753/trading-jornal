@@ -9,6 +9,7 @@ import {
   getStatusLabelKey,
 } from '@/lib/tradeUtils'
 import { useToast } from '@/components/ToastProvider'
+import { apiFetch } from '@/lib/apiFetch'
 import { useTranslation } from '@/lib/i18n'
 
 const inputClass =
@@ -95,7 +96,7 @@ export default function QuickTradeModal({ isOpen, onClose, onSuccess, currency =
     setSaving(true)
 
     try {
-      const response = await fetch('/api/trades', {
+      const response = await apiFetch('/api/trades', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import TradeForm from '@/components/TradeForm'
 import { useToast } from '@/components/ToastProvider'
+import { apiFetch } from '@/lib/apiFetch'
 import { useTranslation } from '@/lib/i18n'
 import { useProfile } from '@/components/ProfileProvider'
 
@@ -15,7 +16,7 @@ export default function NewTradePage() {
   const currency = profile?.currency ?? 'EUR'
 
   async function handleSubmit(formData) {
-    const response = await fetch('/api/trades', {
+    const response = await apiFetch('/api/trades', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(formData),

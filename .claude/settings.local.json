@@ -16,7 +16,13 @@
       "Bash(rm C:/Users/hamza/Downloads/trading-journal/src/components/FilterBar.js)",
       "Bash(rm C:/Users/hamza/Downloads/trading-journal/src/components/TradingCharts.js)",
       "Bash(npx next *)",
-      "Bash(npm test *)"
+      "Bash(npm test *)",
+      "Bash(gh repo *)",
+      "PowerShell(gh repo delete hamza123zaryouh-code/trading-jornal --yes)",
+      "Bash(git remote *)",
+      "Bash(git push *)",
+      "PowerShell(git remote set-url origin https://github.com/hamza159753/trading-jornal.git)",
+      "PowerShell(git push -u origin main)"
     ]
   }
 }

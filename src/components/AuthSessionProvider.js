@@ -6,7 +6,7 @@ import { supabaseClient } from '@/lib/supabaseClient'
 const AuthContext = createContext(null)
 
 async function syncSessionCookies(session) {
-  await fetch('/api/auth/sync', {
+  const response = await fetch('/api/auth/sync', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -14,71 +14,133 @@ async function syncSessionCookies(session) {
       refreshToken: session?.refresh_token ?? null,
     }),
   })
+
+  if (!response.ok) {
+    throw new Error('Failed to sync auth session.')
+  }
 }
 
 export default function AuthSessionProvider({ children }) {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
 
+  const applySession = useCallback(async (nextSession) => {
+    await syncSessionCookies(nextSession)
+    setSession(nextSession ?? null)
+  }, [])
+
   useEffect(() => {
     let active = true
 
-    supabaseClient.auth.getSession().then(async ({ data }) => {
-      if (!active) return
-      setSession(data.session ?? null)
-      await syncSessionCookies(data.session ?? null)
-      setLoading(false)
-    })
+    async function loadInitialSession() {
+      try {
+        const { data, error } = await supabaseClient.auth.getSession()
+        if (error) throw error
+        if (!active) return
+        await applySession(data.session ?? null)
+      } catch (error) {
+        console.error('[AuthSessionProvider] Failed to load session.', error)
+        if (active) {
+          setSession(null)
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
+    }
+
+    void loadInitialSession()
 
     const {
       data: { subscription },
     } = supabaseClient.auth.onAuthStateChange(async (_event, nextSession) => {
-      setSession(nextSession ?? null)
-      await syncSessionCookies(nextSession ?? null)
+      if (!active) return
+
+      setLoading(true)
+
+      try {
+        await applySession(nextSession ?? null)
+      } catch (error) {
+        console.error('[AuthSessionProvider] Failed to sync auth state change.', error)
+        if (active) {
+          setSession(null)
+        }
+      } finally {
+        if (active) {
+          setLoading(false)
+        }
+      }
     })
 
     return () => {
       active = false
       subscription.unsubscribe()
     }
-  }, [])
+  }, [applySession])
 
   const signIn = useCallback(async ({ email, password }) => {
-    const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password })
-    if (!error) {
-      await syncSessionCookies(data.session ?? null)
-      setSession(data.session ?? null)
+    setLoading(true)
+
+    try {
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password })
+
+      if (error) {
+        return { data, error }
+      }
+
+      await applySession(data.session ?? null)
+      return { data, error: null }
+    } catch (error) {
+      return { data: { session: null, user: null }, error }
+    } finally {
+      setLoading(false)
     }
-    return { data, error }
-  }, [])
+  }, [applySession])
 
   const signUp = useCallback(async ({ displayName, email, password }) => {
-    const { data, error } = await supabaseClient.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          display_name: displayName,
-          language: 'nl',
-          currency: 'EUR',
-          preferred_currency: 'EUR',
+    setLoading(true)
+
+    try {
+      const { data, error } = await supabaseClient.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            display_name: displayName,
+            language: 'nl',
+            currency: 'EUR',
+            preferred_currency: 'EUR',
+          },
         },
-      },
-    })
+      })
 
-    if (!error && data.session) {
-      await syncSessionCookies(data.session)
-      setSession(data.session)
+      if (error) {
+        return { data, error }
+      }
+
+      if (data.session) {
+        await applySession(data.session)
+      }
+
+      return { data, error: null }
+    } catch (error) {
+      return { data: { session: null, user: null }, error }
+    } finally {
+      setLoading(false)
     }
-
-    return { data, error }
-  }, [])
+  }, [applySession])
 
   const signOut = useCallback(async () => {
-    await supabaseClient.auth.signOut()
-    setSession(null)
-    await fetch('/api/auth/logout', { method: 'POST' })
-  }, [])
+    setLoading(true)
+
+    try {
+      await supabaseClient.auth.signOut()
+      await applySession(null)
+    } finally {
+      setLoading(false)
+    }
+  }, [applySession])
 
   const value = useMemo(
     () => ({
