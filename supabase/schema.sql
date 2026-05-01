@@ -94,11 +94,25 @@ alter table public.trades add column if not exists profit_loss numeric not null 
 alter table public.trades add column if not exists created_at timestamptz not null default now();
 alter table public.trades add column if not exists updated_at timestamptz not null default now();
 
--- Copy old reason values to reason_for_entry where needed
-update public.trades
-set reason_for_entry = reason
-where reason_for_entry is null
-  and reason is not null;
+-- Copy old reason values to reason_for_entry where needed, only if the legacy column exists
+do $$
+begin
+  if exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'trades'
+      and column_name = 'reason'
+  ) then
+    execute $sql$
+      update public.trades
+      set reason_for_entry = reason
+      where reason_for_entry is null
+        and reason is not null
+    $sql$;
+  end if;
+end
+$$;
 
 -- Normalize legacy status values
 update public.trades set status = 'open' where status is null;
